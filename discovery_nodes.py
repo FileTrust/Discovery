@@ -698,21 +698,23 @@ class RegistryValidator:
         append_jsonl(self.transaction_log_path, payload)
 
     def registration_status(self, address: str, node_id: str = "") -> tuple[bool, str]:
-        """Is this one address a registered, active, unsuspended Vault Keeper?
+        """Check effective eligibility. Only legacy profiles use the old cache.
 
-        Two current-state reads for an address we have not seen lately, then
-        cached. Nothing here grows with the size of the network or the age of
-        the chain.
-
-        This used to rebuild a peerId->address table for the entire registry
-        every thirty seconds, searching all chain history for each keeper's peer
-        id. That is unnecessary -- the peer id arrives inside the keeper's own
-        signed record, and the signature is what proves the pair -- and it is
-        also unusable: a chain that caps log queries (Cosmos: 10,000 blocks)
-        refuses those searches once it is a few hours old, which silently
-        emptied the table and shunned every healthy keeper at once.
+        A discovery address is a route for existing service. Clients must
+        independently verify current eligibility before a new commitment.
         """
         checksum = self.w3.to_checksum_address(address)
+        if hasattr(self.contract.functions, "isEligibleVaultKeeper"):
+            try:
+                eligible = self.contract.functions.isEligibleVaultKeeper(checksum).call()
+                self.log_registry_call(node_id=node_id, function_name="isEligibleVaultKeeper",
+                                       status="success", result_count=1)
+            except Exception:
+                self.log_registry_call(node_id=node_id, function_name="isEligibleVaultKeeper",
+                                       status="failed")
+                return False, "Vault Keeper eligibility unavailable"
+            return (True, "ok") if eligible is True else (False, "Vault Keeper is ineligible")
+        # Previous registry interfaces without an effective decision.
         key = checksum.lower()
         now = utc_now()
 
@@ -782,9 +784,24 @@ class RegistryValidator:
         except Exception:
             return False, f"invalid vkAddress: {vk_address}"
 
-        ok, reason = self.registration_status(vk_address, node_id=node_id)
-        if not ok:
-            return False, reason
+        if hasattr(self.contract.functions, "isServicingVaultKeeper"):
+            # The signed endpoint must remain reachable for retrieval, deletion,
+            # migration and agreed renewals. This read grants no new business.
+            try:
+                keeper = self.w3.to_checksum_address(vk_address)
+                serving = self.contract.functions.isServicingVaultKeeper(keeper).call()
+                self.log_registry_call(node_id=node_id, function_name="isServicingVaultKeeper",
+                                       status="success", result_count=1)
+            except Exception:
+                self.log_registry_call(node_id=node_id, function_name="isServicingVaultKeeper",
+                                       status="failed")
+                return False, "Vault Keeper service membership unavailable"
+            if serving is not True:
+                return False, "Vault Keeper is not registered"
+        else:
+            ok, reason = self.registration_status(vk_address, node_id=node_id)
+            if not ok:
+                return False, reason
         return self.validate_endpoint(record, node_id=node_id)
 
     def validate_endpoint(self, record: dict[str, Any], node_id: str = "") -> tuple[bool, str]:

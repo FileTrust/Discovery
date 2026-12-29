@@ -62,8 +62,8 @@
     },
     "discovery_nodes.py": {
       "mode": 493,
-      "sha256": "b766a7082ba44421fd678714fd87a85ee5e06ef378189c6af45875e0c688f38a",
-      "size": 90888
+      "sha256": "7ff542e4c91cd03ae4ba55b3be726482c5d1b664c83e63794dbc3809049cad62",
+      "size": 92041
     },
     "docker.sh": {
       "mode": 493,
